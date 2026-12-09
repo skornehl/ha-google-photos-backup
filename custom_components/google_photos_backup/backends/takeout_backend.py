@@ -67,12 +67,13 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from aiohttp import ClientSession
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from ..const import (
     CONF_BANDWIDTH_LIMIT_KBPS,
@@ -96,8 +97,9 @@ from ..const import (
     TAKEOUT_ARCHIVE_SUFFIXES,
 )
 from .base import BackupBackend, BackupStats, SyncStateStore
-from .curl_session import parse_curl_session
-from .fsutil import dest_dir_for_date, ensure_target_dir, sha256_file, unique_destination
+from .checks import async_check_target_dir, async_check_watch_dir
+from .curl_session import CurlSession, parse_curl_session
+from .fsutil import dest_dir_for_date, sha256_file, unique_destination
 from .throttle import throttled_stream_to_file
 
 _LOGGER = logging.getLogger(__name__)
@@ -213,12 +215,8 @@ class TakeoutBackend(BackupBackend):
             )
 
     async def async_validate(self) -> None:
-        target_dir = self.entry.data[CONF_TARGET_DIR]
-        watch_dir = self.entry.data[CONF_TAKEOUT_WATCH_DIR]
-        await self.hass.async_add_executor_job(ensure_target_dir, target_dir)
-        watch_path = Path(watch_dir)
-        if not await self.hass.async_add_executor_job(watch_path.is_dir):
-            raise ValueError(f"Watch directory does not exist: {watch_dir}")
+        await async_check_target_dir(self.hass, self.entry.data[CONF_TARGET_DIR])
+        await async_check_watch_dir(self.hass, self.entry.data[CONF_TAKEOUT_WATCH_DIR])
         if self._oauth is not None:
             await self._oauth.async_ensure_token_valid()
 
@@ -355,7 +353,7 @@ class TakeoutBackend(BackupBackend):
     # -- cURL/PowerShell captured session (cookie-authenticated, no OAuth) ---
 
     async def _download_via_curl_session(
-        self, watch_dir: Path, stats: BackupStats, queue: "asyncio.Queue[Path | None]"
+        self, watch_dir: Path, stats: BackupStats, queue: asyncio.Queue[Path | None]
     ) -> None:
         """Fetch every archive in a Takeout export using a session cookie
         captured from the browser (see curl_session.py). Credit:
@@ -381,11 +379,33 @@ class TakeoutBackend(BackupBackend):
             )
             return
 
+        # A session of its own rather than Home Assistant's shared one: these
+        # requests carry the Google account's cookies, and a Set-Cookie from
+        # Google or a redirect target would otherwise land in the cookie jar
+        # every integration shares. Its jar lives for this one run.
+        # detach(), not close(): Home Assistant's sessions share one
+        # connector, which close() would shut for everybody.
+        http_session = async_create_clientsession(self.hass, auto_cleanup=False)
+        try:
+            await self._download_curl_archives(
+                session_info, http_session, watch_dir, stats, queue
+            )
+        finally:
+            http_session.detach()
+
+    async def _download_curl_archives(
+        self,
+        session_info: CurlSession,
+        http_session: ClientSession,
+        watch_dir: Path,
+        stats: BackupStats,
+        queue: asyncio.Queue[Path | None],
+    ) -> None:
+        """The download loop of _download_via_curl_session."""
         max_files = int(
             self._option(CONF_TAKEOUT_CURL_MAX_FILES, DEFAULT_TAKEOUT_CURL_MAX_FILES)
         )
         limit_kbps = self._option(CONF_BANDWIDTH_LIMIT_KBPS, DEFAULT_BANDWIDTH_LIMIT_KBPS)
-        http_session = async_get_clientsession(self.hass)
         headers = {
             "Cookie": session_info.cookie,
             "User-Agent": (
@@ -527,7 +547,7 @@ class TakeoutBackend(BackupBackend):
     # -- Google Drive folder sync (OAuth, drive.readonly + drive.metadata) ---
 
     async def _sync_drive_folder(
-        self, watch_dir: Path, stats: BackupStats, queue: "asyncio.Queue[Path | None]"
+        self, watch_dir: Path, stats: BackupStats, queue: asyncio.Queue[Path | None]
     ) -> None:
         """Puts each newly-downloaded archive on `queue` as soon as it
         finishes, same as _download_via_curl_session - see there and

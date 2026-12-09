@@ -1,0 +1,52 @@
+{
+  "entity": {
+    "sensor": {
+      "files_backed_up": {
+        "default": "mdi:image-multiple"
+      },
+      "last_error": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "free_space": {
+        "default": "mdi:harddisk"
+      },
+      "download_activity": {
+        "default": "mdi:download",
+        "state": {
+          "idle": "mdi:download-off-outline"
+        }
+      },
+      "download_progress_percent": {
+        "default": "mdi:progress-download"
+      },
+      "download_speed": {
+        "default": "mdi:speedometer"
+      },
+      "extract_activity": {
+        "default": "mdi:archive-arrow-down",
+        "state": {
+          "idle": "mdi:archive-outline"
+        }
+      },
+      "extract_progress_percent": {
+        "default": "mdi:progress-check"
+      }
+    },
+    "switch": {
+      "pause_download": {
+        "default": "mdi:pause-circle-outline",
+        "state": {
+          "on": "mdi:pause-circle"
+        }
+      }
+    }
+  },
+  "services": {
+    "backup_now": {
+      "service": "mdi:cloud-download"
+    },
+    "start_picker_session": {
+      "service": "mdi:image-search"
+    }
+  }
+}

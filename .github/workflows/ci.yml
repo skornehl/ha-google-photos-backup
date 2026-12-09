@@ -99,35 +99,55 @@ jobs:
       - run: pip install ruff
       - run: ruff check custom_components tests
 
-  # Blocking as of #52: the run is clean, and mypy has already caught
-  # real defects here that pytest/ruff/hassfest did not - a set-shadowing
-  # bug in backends/base.py and an unguarded None dereference in the
-  # reauth flow. Not --strict yet; see [tool.mypy] in pyproject.toml for
-  # which checks are on.
+  # mypy --strict (settings in pyproject.toml), against the oldest supported
+  # Home Assistant: the config flow and the actions build their schemas with
+  # voluptuous, which 2024.12 types. From 2026.x on Home Assistant validates
+  # with probatio and types forms and service schemas with that instead.
   typecheck:
-    name: Type check (mypy)
+    name: Type check (mypy strict)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install mypy homeassistant
-      - run: mypy custom_components/google_photos_backup
+      - run: pip install "pytest-homeassistant-custom-component==0.13.195" "pycares==4.4.0" mypy==2.4.1
+      - run: mypy
 
   pytest:
-    name: pytest (py${{ matrix.python-version }})
+    name: pytest (Home Assistant ${{ matrix.ha }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13"]
+        include:
+          # Oldest supported version, as in hacs.json and the README badge.
+          # Later pycares releases start a thread the test harness of this
+          # Home Assistant version doesn't expect; 4.4.0 is what it shipped.
+          - ha: "2024.12.5"
+            phcc: "0.13.195"
+            python: "3.13"
+            pins: "pycares==4.4.0"
+          # Newest pytest-homeassistant-custom-component release when this was set.
+          - ha: "2026.10.4"
+            phcc: "0.13.375"
+            python: "3.14"
+            pins: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install test dependencies
-        run: pip install -r requirements_test.txt
+          python-version: ${{ matrix.python }}
+      # Each pytest-homeassistant-custom-component release pins one Home
+      # Assistant version; pytest-cov comes with it.
+      - run: pip install "pytest-homeassistant-custom-component==${{ matrix.phcc }}" ${{ matrix.pins }}
+      # The quality scale asks for more than 95 %, in total and per module.
       - name: Run tests
-        run: pytest tests/ -v --cov=custom_components.google_photos_backup --cov-report=term-missing
+        run: >-
+          pytest -q tests
+          --cov=custom_components.google_photos_backup
+          --cov-report=term-missing
+          --cov-report=json:coverage.json
+          --cov-fail-under=95
+      - name: Check coverage per module
+        run: python3 tests/check_coverage.py coverage.json

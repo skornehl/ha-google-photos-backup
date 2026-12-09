@@ -1,11 +1,8 @@
-# Test-only dependencies - never shipped, not referenced in manifest.json.
+# Test-only dependencies for a local run - never shipped, not referenced in
+# manifest.json.
 #
 # pytest-homeassistant-custom-component pulls in a matching pinned
-# homeassistant core + pytest + pytest-asyncio automatically; that's the
-# standard way to unit-test a HACS custom_component against a real (not
-# hand-mocked) HA runtime. It's intentionally not version-pinned here so CI
-# always tests against the latest compatible combination - if a HA core
-# release ever breaks something, that surfaces as a CI failure to fix
-# rather than silently testing a stale HA version forever.
+# homeassistant core + pytest + pytest-asyncio + pytest-cov. Unpinned here, so
+# a local run tests against the latest release. CI pins the oldest and the
+# newest supported Home Assistant instead, see .github/workflows/ci.yml.
 pytest-homeassistant-custom-component
-aioresponses

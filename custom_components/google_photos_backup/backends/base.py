@@ -12,6 +12,22 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 
+class BackendNotReady(Exception):
+    """A check found something the user has to fix (or wait out).
+
+    Carries a key that exists in both the `exceptions` and the
+    `config.error` section of strings.json, plus the form field it belongs
+    to: the coordinator turns it into a translated ConfigEntryNotReady at
+    setup, the config flow into an error on that field.
+    """
+
+    def __init__(self, translation_key: str, field: str, **placeholders: str) -> None:
+        super().__init__(translation_key)
+        self.translation_key = translation_key
+        self.field = field
+        self.placeholders = placeholders
+
+
 @dataclass
 class BackupStats:
     """Result of a single backup run, surfaced on the sensors."""
@@ -218,12 +234,12 @@ class BackupBackend(ABC):
 
     @abstractmethod
     async def async_validate(self) -> None:
-        """Raise homeassistant.exceptions.ConfigEntryNotReady / ValueError.
+        """Raise BackendNotReady if the backend can't work right now.
 
         Called once during async_setup_entry. Must check everything needed
         for the backend to function (binary present, directories writable,
-        credentials valid, ...) and raise a clear, translatable error if
-        not.
+        credentials valid, ...). Token problems surface as the aiohttp
+        errors OAuth2Session raises; the coordinator maps both.
         """
 
     @abstractmethod

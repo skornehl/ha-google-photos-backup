@@ -17,10 +17,10 @@ silently.
   `feat/20-concurrent-downloads`, `ci/mypy-stricter`.
 - **Never push to `master`.** Always a branch plus a pull request; PRs are
   squash-merged with `(#NN)` appended by GitHub.
-- **Authorship:** commits are authored by Sebastian Kornehl
-  `<skornehl@users.noreply.github.com>`, with
-  `Co-Authored-By: Claude <noreply@anthropic.com>` in the body when an agent
-  did the work.
+- **Authorship:** commits are authored by Sebastian Kornehl with his
+  private address, set repo-locally (`git config user.email`) before the
+  first commit. No `Co-Authored-By` or other agent lines in commits or PR
+  descriptions.
 - **Language:** the entire source, comments and docs are **English**
   (see #69). The only German is `translations/de.json`.
 - **Releases:** tag `vX.Y.Z` with the same version in `manifest.json`. On
@@ -89,6 +89,16 @@ edits.
 
 ## Development
 
-`pyproject.toml` holds ruff/mypy config; `requirements_test.txt` the test
-deps. CI runs ruff, mypy (moving towards `--strict`, see #67) and pytest.
-Run them before opening a PR.
+`pyproject.toml` holds the ruff and mypy config; `requirements_test.txt` the
+test deps for a local run. CI runs ruff, `mypy --strict` against the oldest
+supported Home Assistant (newer releases type forms with probatio, see the
+comment in `pyproject.toml`) and pytest against the oldest and the newest
+supported Home Assistant, failing below 95 % coverage in total or for any
+module. Run them before opening a PR.
+
+`quality_scale.yaml` rates every quality scale rule; the integration is at
+Platinum. A change that breaks a rule (an untranslated exception, an
+untyped function, an untested branch) has to fix it or change the rating
+with a reason. Settings the options dialog changes live in `entry.options`
+(`const.OPTION_KEYS`); a new one needs a migration step for existing
+entries, see `async_migrate_entry`.

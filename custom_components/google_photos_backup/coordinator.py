@@ -7,14 +7,20 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from aiohttp import ClientResponseError
+from aiohttp import ClientError, ClientResponseError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .backends import BackupBackend, BackupStats, SyncStateStore, async_create_backend
+from .backends import (
+    BackendNotReady,
+    BackupBackend,
+    BackupStats,
+    SyncStateStore,
+    async_create_backend,
+)
 from .backends.fsutil import free_bytes
 from .const import (
     CONF_SYNC_INTERVAL_MINUTES,
@@ -41,6 +47,8 @@ _LOGGER = logging.getLogger(__name__)
 # ConfigEntryAuthFailed; anything else (5xx, timeouts, ...) should just be
 # a normal, retried UpdateFailed.
 AUTH_FAILURE_STATUS_CODES = {400, 401, 403}
+
+type GooglePhotosBackupConfigEntry = ConfigEntry[GooglePhotosBackupCoordinator]
 
 # Error strings often embed a request URL (aiohttp's ClientResponseError
 # includes it verbatim), and the query string of a Takeout download URL
@@ -101,7 +109,7 @@ class GooglePhotosBackupCoordinator(DataUpdateCoordinator[BackupData]):
     being unpacked, or having its files moved into the target library.
     """
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: GooglePhotosBackupConfigEntry) -> None:
         interval_minutes = entry.options.get(
             CONF_SYNC_INTERVAL_MINUTES,
             entry.data.get(CONF_SYNC_INTERVAL_MINUTES, DEFAULT_SYNC_INTERVAL_MINUTES),
@@ -109,11 +117,12 @@ class GooglePhotosBackupCoordinator(DataUpdateCoordinator[BackupData]):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=timedelta(minutes=interval_minutes),
         )
         self.entry = entry
-        self._store: Store = Store(
+        self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, STORAGE_KEY_TEMPLATE.format(entry_id=entry.entry_id)
         )
         self._state_data: dict[str, Any] = {}
@@ -155,12 +164,30 @@ class GooglePhotosBackupCoordinator(DataUpdateCoordinator[BackupData]):
         )
         try:
             await self.backend.async_validate()
+        except BackendNotReady as err:
+            # Missing directory, missing rclone, ...: often a network mount
+            # or USB disk that isn't there yet at boot, so retry with backoff.
+            raise ConfigEntryNotReady(
+                translation_domain=DOMAIN,
+                translation_key=err.translation_key,
+                translation_placeholders=err.placeholders,
+            ) from err
         except ClientResponseError as err:
             if err.status in AUTH_FAILURE_STATUS_CODES:
                 raise ConfigEntryAuthFailed(
-                    f"Google authorisation invalid or revoked ({err.status})"
+                    translation_domain=DOMAIN, translation_key="auth_failed"
                 ) from err
-            raise
+            raise ConfigEntryNotReady(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        except (ClientError, TimeoutError) as err:
+            raise ConfigEntryNotReady(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"error": str(err) or type(err).__name__},
+            ) from err
         await self._async_refresh_free_space()
 
     async def _async_refresh_free_space(self) -> None:
@@ -286,12 +313,19 @@ class GooglePhotosBackupCoordinator(DataUpdateCoordinator[BackupData]):
         except ClientResponseError as err:
             if err.status in AUTH_FAILURE_STATUS_CODES:
                 raise ConfigEntryAuthFailed(
-                    f"Google authorisation invalid or revoked ({err.status}) - "
-                    "please re-authorise the integration."
+                    translation_domain=DOMAIN, translation_key="auth_failed"
                 ) from err
-            raise UpdateFailed(f"Backup run failed: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="backup_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
         except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"Backup run failed: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="backup_failed",
+                translation_placeholders={"error": str(err) or type(err).__name__},
+            ) from err
 
         self._files_backed_up_total += stats.files_downloaded
         self._state_data["files_backed_up_total"] = self._files_backed_up_total

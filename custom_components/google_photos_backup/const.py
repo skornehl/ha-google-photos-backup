@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Final
 
 from aiohttp import ClientTimeout
+from homeassistant.const import Platform
 
 DOMAIN: Final = "google_photos_backup"
 
@@ -68,10 +69,20 @@ OAUTH2_SCOPE_APPCREATED_READONLY: Final = (
 OAUTH2_SCOPE_PICKER: Final = (
     "https://www.googleapis.com/auth/photospicker.mediaitems.readonly"
 )
+# OpenID Connect: makes Google's token response carry an ID token whose
+# `sub` claim is the account's stable ID - and nothing else (no name, no
+# email). Requested by every backend that signs in, so a reauth can check
+# it is the same Google account (see config_flow.async_oauth_create_entry).
+# Non-sensitive scope category.
+OAUTH2_SCOPE_OPENID: Final = "openid"
 OAUTH2_SCOPES: Final = [
     OAUTH2_SCOPE_APPCREATED_READONLY,
     OAUTH2_SCOPE_PICKER,
+    OAUTH2_SCOPE_OPENID,
 ]
+# entry.data key holding that `sub` - absent on entries created before it
+# was requested; the next reauth records it.
+CONF_ACCOUNT_ID: Final = "account_id"
 
 OAUTH2_AUTHORIZE: Final = "https://accounts.google.com/o/oauth2/v2/auth"
 OAUTH2_TOKEN: Final = "https://oauth2.googleapis.com/token"
@@ -149,7 +160,11 @@ OAUTH2_SCOPE_DRIVE_READONLY: Final = "https://www.googleapis.com/auth/drive.read
 # files.delete only accepts the full drive scope - see
 # takeout_backend._cleanup_drive_file for the fallback.
 OAUTH2_SCOPE_DRIVE_METADATA: Final = "https://www.googleapis.com/auth/drive.metadata"
-OAUTH2_SCOPES_DRIVE: Final = [OAUTH2_SCOPE_DRIVE_READONLY, OAUTH2_SCOPE_DRIVE_METADATA]
+OAUTH2_SCOPES_DRIVE: Final = [
+    OAUTH2_SCOPE_DRIVE_READONLY,
+    OAUTH2_SCOPE_DRIVE_METADATA,
+    OAUTH2_SCOPE_OPENID,
+]
 DRIVE_API_BASE: Final = "https://www.googleapis.com/drive/v3"
 
 # Optional: clean up a Drive archive once it has been successfully
@@ -170,6 +185,27 @@ DEFAULT_TAKEOUT_DRIVE_DELETE_PERMANENTLY: Final = False
 # Single source of truth for both config_flow.VERSION and
 # __init__.async_migrate_entry, so the two can't drift apart.
 CONFIG_ENTRY_VERSION: Final = 1
+# 1.2 moved the settings below from entry.data to entry.options. A minor
+# version on purpose: older releases still load a 1.2 entry, because they
+# read every one of these keys options-first anyway.
+CONFIG_ENTRY_MINOR_VERSION: Final = 2
+
+# Settings that don't change *what* gets backed up or *where* - only how
+# often and how. They live in entry.options; everything else (backend,
+# directories, rclone remote, OAuth token) stays in entry.data.
+OPTION_KEYS: Final = frozenset(
+    {
+        CONF_SYNC_INTERVAL_MINUTES,
+        CONF_BANDWIDTH_LIMIT_KBPS,
+        CONF_DOWNLOAD_CONCURRENCY,
+        CONF_TAKEOUT_DELETE_AFTER_IMPORT,
+        CONF_TAKEOUT_CURL_SESSION,
+        CONF_TAKEOUT_CURL_MAX_FILES,
+        CONF_TAKEOUT_DRIVE_FOLDER_ID,
+        CONF_TAKEOUT_DRIVE_DELETE_AFTER_SYNC,
+        CONF_TAKEOUT_DRIVE_DELETE_PERMANENTLY,
+    }
+)
 
 # --- persisted sync state (Store) ------------------------------------------
 STORAGE_VERSION: Final = 1
@@ -179,9 +215,14 @@ STORAGE_KEY_TEMPLATE: Final = f"{DOMAIN}_{{entry_id}}"
 STATE_SAVE_DELAY_SECONDS: Final = 10
 
 # --- misc --------------------------------------------------------------------
-PLATFORMS: Final = ["sensor", "switch"]
+PLATFORMS: Final = [Platform.SENSOR, Platform.SWITCH]
 SERVICE_BACKUP_NOW: Final = "backup_now"
 SERVICE_START_PICKER_SESSION: Final = "start_picker_session"
+ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
+
+# States of the download_activity / extract_activity enum sensors.
+DOWNLOAD_ACTIVITY_STATES: Final = ["idle", "downloading"]
+EXTRACT_ACTIVITY_STATES: Final = ["idle", "extracting", "moving"]
 
 # Sensor keys - also used as translation_key / unique_id suffix, see
 # sensor.py. Kept as constants rather than repeated string literals so a

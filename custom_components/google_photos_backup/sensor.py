@@ -6,6 +6,7 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -19,16 +20,22 @@ from .const import (
     ATTR_FREE_SPACE,
     ATTR_LAST_ERROR,
     ATTR_LAST_SYNC,
-    DOMAIN,
+    DOWNLOAD_ACTIVITY_STATES,
+    EXTRACT_ACTIVITY_STATES,
 )
-from .coordinator import GooglePhotosBackupCoordinator
+from .coordinator import GooglePhotosBackupConfigEntry, GooglePhotosBackupCoordinator
 from .entity import GooglePhotosBackupEntity
+
+# Read-only, all fed by the one coordinator.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: GooglePhotosBackupConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: GooglePhotosBackupCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     async_add_entities(
         [
             LastSyncSensor(coordinator, entry),
@@ -62,7 +69,6 @@ class LastSyncSensor(_BaseSensor):
 class FilesBackedUpSensor(_BaseSensor):
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = "files"
-    _attr_icon = "mdi:image-multiple"
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_FILES_BACKED_UP)
@@ -85,7 +91,7 @@ class FilesBackedUpSensor(_BaseSensor):
 
 
 class LastErrorSensor(_BaseSensor):
-    _attr_icon = "mdi:alert-circle-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_LAST_ERROR)
@@ -110,7 +116,7 @@ class FreeSpaceSensor(_BaseSensor):
     _attr_device_class = SensorDeviceClass.DATA_SIZE
     _attr_native_unit_of_measurement = "GB"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:harddisk"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_FREE_SPACE)
@@ -134,7 +140,8 @@ class DownloadActivitySensor(_BaseSensor):
     BackupStats in backends/base.py.
     """
 
-    _attr_icon = "mdi:download"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = DOWNLOAD_ACTIVITY_STATES
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_DOWNLOAD_ACTIVITY)
@@ -162,7 +169,6 @@ class DownloadProgressSensor(_BaseSensor):
 
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:progress-download"
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_DOWNLOAD_PROGRESS_PERCENT)
@@ -200,12 +206,17 @@ class DownloadSpeedSensor(_BaseSensor):
     the uppercase form silently warns ("not a valid unit for the device
     class") and HA reportedly won't convert/graph it correctly, even
     though the entity still shows a value.
+
+    Disabled by default for new entries: during a run it writes a new
+    state every PROGRESS_MIN_INTERVAL_SECONDS for hours, and the progress
+    sensors already show whether a download moves.
     """
 
     _attr_device_class = SensorDeviceClass.DATA_RATE
     _attr_native_unit_of_measurement = "kB/s"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:speedometer"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_DOWNLOAD_SPEED)
@@ -231,7 +242,8 @@ class ExtractActivitySensor(_BaseSensor):
     files) to want their own progress.
     """
 
-    _attr_icon = "mdi:archive-arrow-down"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = EXTRACT_ACTIVITY_STATES
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_EXTRACT_ACTIVITY)
@@ -261,7 +273,6 @@ class ExtractProgressSensor(_BaseSensor):
 
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:progress-check"
 
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, ATTR_EXTRACT_PROGRESS_PERCENT)
