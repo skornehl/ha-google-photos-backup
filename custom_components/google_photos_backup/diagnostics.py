@@ -15,19 +15,21 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CONF_ACCOUNT_ID,
     CONF_TAKEOUT_CURL_SESSION,
     CONF_TAKEOUT_DRIVE_FOLDER_ID,
-    DOMAIN,
 )
-from .coordinator import GooglePhotosBackupCoordinator
+from .coordinator import GooglePhotosBackupConfigEntry
 
 TO_REDACT = {
     "token",
     "auth_implementation",
+    # Google's stable ID of the signed-in account.
+    CONF_ACCOUNT_ID,
     # The pasted cURL/PowerShell command - it carries the user's Google
     # account session cookies, which are as good as a signed-in browser.
     CONF_TAKEOUT_CURL_SESSION,
@@ -61,16 +63,17 @@ def _state_summary(state_data: dict[str, Any]) -> dict[str, Any]:
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: GooglePhotosBackupConfigEntry
 ) -> dict[str, Any]:
     """Return redacted diagnostics for a config entry."""
-    coordinator: GooglePhotosBackupCoordinator | None = hass.data.get(DOMAIN, {}).get(
-        entry.entry_id
-    )
+    # runtime_data only exists once setup got that far; diagnostics of an
+    # entry that failed to start are the ones most often asked for.
+    coordinator = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
 
     diagnostics: dict[str, Any] = {
         "entry": {
             "version": entry.version,
+            "minor_version": entry.minor_version,
             "title": entry.title,
             "data": async_redact_data(dict(entry.data), TO_REDACT),
             "options": async_redact_data(dict(entry.options), TO_REDACT),

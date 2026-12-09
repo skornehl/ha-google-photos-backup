@@ -1,6 +1,8 @@
 """Application Credentials platform - Google OAuth2 endpoints for library_api."""
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.application_credentials import (
     AuthorizationServer,
     ClientCredential,
@@ -19,7 +21,7 @@ class GooglePhotosOAuth2Implementation(config_entry_oauth2_flow.LocalOAuth2Imple
     """Adds the scope + offline/consent params Google requires for a refresh token."""
 
     @property
-    def extra_authorize_data(self) -> dict:
+    def extra_authorize_data(self) -> dict[str, Any]:
         return {
             "scope": " ".join(OAUTH2_SCOPES),
             "access_type": "offline",

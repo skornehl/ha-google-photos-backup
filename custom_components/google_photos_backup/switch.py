@@ -4,18 +4,24 @@ from __future__ import annotations
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .backends import BackupBackend
 from .const import DOMAIN
-from .coordinator import GooglePhotosBackupCoordinator
+from .coordinator import GooglePhotosBackupConfigEntry, GooglePhotosBackupCoordinator
 from .entity import GooglePhotosBackupEntity
+
+# Pausing only flips an in-memory flag; one at a time is plenty.
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: GooglePhotosBackupConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: GooglePhotosBackupCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([PauseDownloadSwitch(coordinator, entry)])
+    async_add_entities([PauseDownloadSwitch(entry.runtime_data, entry)])
 
 
 class PauseDownloadSwitch(GooglePhotosBackupEntity, SwitchEntity):
@@ -32,8 +38,6 @@ class PauseDownloadSwitch(GooglePhotosBackupEntity, SwitchEntity):
     for the next progress tick.
     """
 
-    _attr_icon = "mdi:pause-circle-outline"
-
     def __init__(self, coordinator: GooglePhotosBackupCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, "pause_download")
 
@@ -46,12 +50,20 @@ class PauseDownloadSwitch(GooglePhotosBackupEntity, SwitchEntity):
     def available(self) -> bool:
         return self.coordinator.backend is not None
 
+    def _backend(self) -> BackupBackend:
+        backend = self.coordinator.backend
+        if backend is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="backend_not_ready",
+                translation_placeholders={"title": self.coordinator.entry.title},
+            )
+        return backend
+
     async def async_turn_on(self, **kwargs: object) -> None:
-        assert self.coordinator.backend is not None
-        self.coordinator.backend.pause_downloads()
+        self._backend().pause_downloads()
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: object) -> None:
-        assert self.coordinator.backend is not None
-        self.coordinator.backend.resume_downloads()
+        self._backend().resume_downloads()
         self.async_write_ha_state()

@@ -3,7 +3,7 @@ for the removed, nonfunctional takeout_download_links feature).
 
 Mocks aiohttp at the `session.get(...)` level (an async context manager),
 not the whole HTTP stack, since that's the actual seam this method calls
-through (`async_get_clientsession(self.hass)` then `.get()`).
+through (`async_create_clientsession(self.hass)` then `.get()`).
 """
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ async def test_downloads_until_three_consecutive_404s(monkeypatch, tmp_path: Pat
         return responses[seq]
 
     fake_session.get = _get
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -124,7 +124,7 @@ async def test_downloads_until_three_consecutive_404s(monkeypatch, tmp_path: Pat
 async def test_stops_and_reports_clearly_on_expired_session(monkeypatch, tmp_path: Path):
     fake_session = MagicMock()
     fake_session.get = lambda url, headers=None, **kwargs: _fake_response(403)
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -142,7 +142,7 @@ async def test_html_response_treated_as_expired_session(monkeypatch, tmp_path: P
     fake_session.get = lambda url, headers=None, **kwargs: _fake_response(
         200, content_type="text/html; charset=utf-8"
     )
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -165,7 +165,7 @@ async def test_already_downloaded_files_are_skipped_not_refetched(monkeypatch, t
         return _fake_response(404)
 
     fake_session.get = _get
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -202,7 +202,7 @@ async def test_already_imported_archives_are_not_refetched_after_deletion(
         return responses[seq]
 
     fake_session.get = _get
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(
         tmp_path,
@@ -222,7 +222,7 @@ async def test_already_imported_archives_are_not_refetched_after_deletion(
 
 async def test_empty_config_is_a_silent_noop(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(
-        takeout_module, "async_get_clientsession", lambda hass: (_ for _ in ()).throw(AssertionError("should not be called"))
+        takeout_module, "async_create_clientsession", lambda hass, **kwargs: (_ for _ in ()).throw(AssertionError("should not be called"))
     )
     backend = _make_backend(tmp_path, "")
     stats = BackupStats()
@@ -257,7 +257,7 @@ async def test_reports_progress_during_and_resets_after_download(monkeypatch, tm
     fake_session.get = lambda url, headers=None, **kwargs: responses[
         int(url.rsplit("-", 1)[-1][:3])
     ]
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -283,7 +283,7 @@ async def test_reports_progress_during_and_resets_after_download(monkeypatch, tm
 async def test_expired_session_raises_a_repair_issue(monkeypatch, tmp_path: Path):
     fake_session = MagicMock()
     fake_session.get = lambda url, headers=None, **kwargs: _fake_response(403)
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -304,7 +304,7 @@ async def test_html_response_also_raises_a_repair_issue(monkeypatch, tmp_path: P
     fake_session.get = lambda url, headers=None, **kwargs: _fake_response(
         200, content_type="text/html; charset=utf-8"
     )
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -318,7 +318,7 @@ async def test_html_response_also_raises_a_repair_issue(monkeypatch, tmp_path: P
 async def test_successful_download_clears_any_expired_session_issue(monkeypatch, tmp_path: Path):
     fake_session = MagicMock()
     fake_session.get = lambda url, headers=None, **kwargs: _fake_response(200)
-    monkeypatch.setattr(takeout_module, "async_get_clientsession", lambda hass: fake_session)
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", lambda hass, **kwargs: fake_session)
 
     backend = _make_backend(tmp_path, _CURL)
     backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
@@ -330,3 +330,31 @@ async def test_successful_download_clears_any_expired_session_issue(monkeypatch,
     takeout_module.ir.async_delete_issue.assert_called_with(
         backend.hass, takeout_module.DOMAIN, "curl_session_expired_test_entry_id"
     )
+
+
+async def test_server_error_stops_the_download_and_releases_the_session(
+    monkeypatch, tmp_path: Path
+):
+    """The captured cookie lives on its own client session (never on
+    Home Assistant's shared one); it is released however the run ends."""
+    fake_session = MagicMock()
+    fake_session.get = lambda url, headers=None, **kwargs: _fake_response(500)
+    created: list[dict] = []
+
+    def _create(hass, **kwargs):
+        created.append(kwargs)
+        return fake_session
+
+    monkeypatch.setattr(takeout_module, "async_create_clientsession", _create)
+
+    backend = _make_backend(tmp_path, _CURL)
+    backend.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
+    stats = BackupStats()
+
+    await backend._download_via_curl_session(tmp_path, stats, asyncio.Queue())
+
+    assert stats.errors == ["takeout-20260923T121036Z-1-001.zip: HTTP 500"]
+    assert stats.download_archive is None
+    assert created == [{"auto_cleanup": False}]
+    fake_session.detach.assert_called_once()
+    fake_session.close.assert_not_called()

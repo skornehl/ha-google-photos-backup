@@ -16,9 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import shutil
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -36,7 +34,7 @@ from ..const import (
     RCLONE_TIMEOUT_SECONDS,
 )
 from .base import BackupBackend, BackupStats, SyncStateStore
-from .fsutil import ensure_target_dir
+from .checks import async_check_rclone, async_check_target_dir
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,28 +60,13 @@ class RcloneBackend(BackupBackend):
             await self._proc.wait()
 
     async def async_validate(self) -> None:
-        target_dir = self.entry.data[CONF_TARGET_DIR]
-        await self.hass.async_add_executor_job(ensure_target_dir, target_dir)
-
-        binary = self.entry.data.get(CONF_RCLONE_BINARY, DEFAULT_RCLONE_BINARY)
-        found = await self.hass.async_add_executor_job(shutil.which, binary)
-        if not found:
-            raise ValueError(
-                f"rclone binary '{binary}' was not found on PATH. "
-                "rclone is not bundled with Home Assistant OS/Container - "
-                "it has to be provided separately, e.g. through a custom "
-                "add-on/image or a mounted path."
-            )
-
-        config_path = self.entry.data.get(CONF_RCLONE_CONFIG_PATH)
-        if config_path and not await self.hass.async_add_executor_job(
-            Path(config_path).is_file
-        ):
-            raise ValueError(f"rclone.conf not found at: {config_path}")
-
-        remote = self.entry.data.get(CONF_RCLONE_REMOTE_NAME)
-        if not remote:
-            raise ValueError("No rclone remote name configured")
+        await async_check_target_dir(self.hass, self.entry.data[CONF_TARGET_DIR])
+        await async_check_rclone(
+            self.hass,
+            self.entry.data.get(CONF_RCLONE_BINARY, DEFAULT_RCLONE_BINARY),
+            self.entry.data.get(CONF_RCLONE_CONFIG_PATH),
+            self.entry.data.get(CONF_RCLONE_REMOTE_NAME),
+        )
 
     async def async_run_backup(self) -> BackupStats:
         stats = BackupStats()

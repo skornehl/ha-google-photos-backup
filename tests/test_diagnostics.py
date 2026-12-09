@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock
 
+from homeassistant.config_entries import ConfigEntryState
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.google_photos_backup.const import (
     BACKEND_TAKEOUT,
+    CONF_ACCOUNT_ID,
     CONF_BACKEND,
     CONF_TARGET_DIR,
     DOMAIN,
@@ -24,6 +26,7 @@ from custom_components.google_photos_backup.diagnostics import (
 
 _ACCESS_TOKEN = "ya29.SECRET-ACCESS-TOKEN"
 _REFRESH_TOKEN = "1//SECRET-REFRESH-TOKEN"
+_ACCOUNT_ID = "000000000000000000001"
 
 
 def _entry(hass) -> MockConfigEntry:
@@ -35,6 +38,7 @@ def _entry(hass) -> MockConfigEntry:
             CONF_TARGET_DIR: "/media/google_photos",
             "token": {"access_token": _ACCESS_TOKEN, "refresh_token": _REFRESH_TOKEN},
             "auth_implementation": "google_photos_backup",
+            CONF_ACCOUNT_ID: _ACCOUNT_ID,
         },
     )
     entry.add_to_hass(hass)
@@ -48,7 +52,7 @@ async def test_no_secret_survives_serialization(hass):
     result = await async_get_config_entry_diagnostics(hass, _entry(hass))
     blob = json.dumps(result)
 
-    for secret in (_ACCESS_TOKEN, _REFRESH_TOKEN):
+    for secret in (_ACCESS_TOKEN, _REFRESH_TOKEN, _ACCOUNT_ID):
         assert secret not in blob, f"secret leaked into the diagnostics export: {secret}"
 
 
@@ -75,7 +79,8 @@ async def test_sync_state_is_summarized_not_dumped(hass):
         "last_errors": [f"err{i}" for i in range(25)],
         "picker_session_id": "sess1",
     }
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
+    entry.mock_state(hass, ConfigEntryState.LOADED)
 
     result = await async_get_config_entry_diagnostics(hass, entry)
     state = result["sync_state"]

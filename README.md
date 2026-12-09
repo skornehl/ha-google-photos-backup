@@ -2,7 +2,7 @@
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/docs/faq/custom_repositories/)
 [![Release](https://img.shields.io/github/v/release/skornehl/ha-google-photos-backup?style=for-the-badge&color=6366F1)](https://github.com/skornehl/ha-google-photos-backup/releases)
-[![Home Assistant 2024.11+](https://img.shields.io/badge/Home%20Assistant-2024.11%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
+[![Home Assistant 2024.12+](https://img.shields.io/badge/Home%20Assistant-2024.12%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-google-photos-backup/ci.yml?branch=master&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-google-photos-backup/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/skornehl/ha-google-photos-backup?style=for-the-badge&color=9333EA)](LICENSE)
 
@@ -22,9 +22,9 @@ Assistant. Installable via HACS (custom repository).
 
 ```
 custom_components/google_photos_backup/
-├── __init__.py              # async_setup_entry/async_unload_entry, services
+├── __init__.py              # setup, unload, migration, removal of an entry
 ├── application_credentials.py  # Google OAuth2 endpoints (library_api + takeout's Drive sync)
-├── config_flow.py           # backend selection + backend-specific options
+├── config_flow.py           # setup, reauth, reconfigure and options dialogs
 ├── const.py
 ├── coordinator.py           # DataUpdateCoordinator, persisted sync state
 ├── diagnostics.py           # redacted diagnostics export
@@ -33,10 +33,13 @@ custom_components/google_photos_backup/
 │                             # download/extract activity, progress and speed
 ├── switch.py                # pause_download
 ├── repairs.py               # fix flow for the curl_session_expired repair issue
-├── services.yaml
+├── services.py / services.yaml  # backup_now, start_picker_session
+├── icons.json
+├── quality_scale.yaml       # Home Assistant integration quality scale, rule by rule
 ├── strings.json / translations/{en,de}.json
 └── backends/
     ├── base.py               # BackupBackend ABC, BackupStats, SyncStateStore
+    ├── checks.py             # directory and rclone checks for setup and the dialogs
     ├── fsutil.py             # shared file/folder/hash logic
     ├── throttle.py            # shared bandwidth-limited HTTP reads (library_api, takeout)
     ├── curl_session.py        # parses a pasted cURL/PowerShell command (see credit in README)
@@ -108,8 +111,8 @@ connection for hours.
   download.
 - `rclone`: passed straight through to rclone's own `--bwlimit` flag.
 - `takeout`: applies to its own network transfers - downloading archives
-  from a pasted email link, and/or from Google Drive if Drive sync is
-  enabled (see below). It's a no-op if you only ever drop archives into
+  with a captured browser session (see "cURL session" below), and/or from
+  Google Drive if Drive sync is enabled (see below). It's a no-op if you only ever drop archives into
   `takeout_watch_dir` manually, since that path never touches the network
   at all.
 
@@ -143,7 +146,13 @@ connection for hours.
    |---|---|
    | `photoslibrary.readonly.appcreateddata` | non-sensitive |
    | `photospicker.mediaitems.readonly` | sensitive |
+   | `openid` (identifies the Google account, see below) | non-sensitive |
    | `drive.readonly` (only for Takeout + Drive sync) | **restricted** |
+
+   `openid` gives the integration your Google account's ID and nothing else
+   (no name, no email address). It is used for one thing: a
+   re-authentication has to use the same account as the setup, so a backup
+   folder never mixes two libraries.
 
 5. **Google Auth Platform → Clients → Create client**, application type
    **Web application**. Under *Authorised redirect URIs* add the URI Home
@@ -175,8 +184,8 @@ happens here - see comparison table.
 1. `rclone` must be available inside the HA container/host - it is **not**
    part of Home Assistant OS. Options: a custom add-on that provides
    `rclone` and exposes the binary path via a bind mount, or a customized
-   core image. Without it, `async_validate()` fails during setup with a
-   clear error message.
+   core image. The setup dialog checks the program, the config file and
+   the remote (one `rclone lsd <remote>:`) and says which one is missing.
 2. On a machine with a browser: run `rclone config`, choose the
    `google photos` backend, go through the OAuth flow. Copy the resulting
    `rclone.conf` to the HA host (specify the path in the config flow, or
@@ -214,7 +223,8 @@ through this exact rclone remote - see rclone docs
 4. Config flow: backend `takeout`, target directory, watch directory,
    interval, optionally "delete archive after import" - the last one can
    also be changed later via Configure, no need to remove and re-add the
-   integration for it.
+   integration for it. Both directories have to exist already; the dialog
+   checks them.
 5. The integration unpacks every new archive **into a temporary folder
    under the target directory itself**, in the hidden `.gpb_tmp/`
    subfolder (not the OS's default temp
@@ -310,7 +320,7 @@ files other people shared with you are ignored even if their name matches,
 so nobody can slip an archive into your library by sharing it with you.
 
 0. In the same Google Cloud project as step 1 above, enable the **Google
-   Drive API**, and add both the `drive.readonly` and `drive.metadata`
+   Drive API**, and add the `drive.readonly`, `drive.metadata` and `openid`
    scopes under **Google Auth Platform → Data access** - same
    place you added the Photos scopes for `library_api`, if you've set
    that up. If you're using `takeout` standalone, you still need a Google
@@ -412,13 +422,213 @@ doesn't make Google generate exports faster). No automatic
 rewriting of EXIF tags (only filesystem mtime/folder structure are
 derived from the JSON).
 
-## Services
+## Configuration reference
 
-- `google_photos_backup.backup_now(config_entry_id)` - trigger an
-  immediate sync run.
-- `google_photos_backup.start_picker_session(config_entry_id)` -
-  `library_api` only; starts a Picker session and notifies with the
-  selection link.
+### Setup fields
+
+Settings → Devices & services → Add integration → Google Photos Backup.
+Which fields the dialog shows depends on the backend.
+
+| Field | Backend | Default | Notes |
+|---|---|---|---|
+| Backend | all | `takeout` | Fixed once the entry exists; another backend means another entry. |
+| Target directory | all | `/media/google_photos` | Where the backup goes, as Home Assistant sees it. Has to exist and be writable. |
+| Sync interval (minutes) | all | 60 | At least 5. |
+| Bandwidth limit (KiB/s) | all | 0 (unlimited) | See "Bandwidth limiting". |
+| Parallel downloads | `library_api` | 3 | 1 to 8; the bandwidth limit is shared by all of them. |
+| rclone remote name | `rclone` | – | As in `rclone.conf`, without the colon. Checked with `rclone lsd <remote>:`. |
+| rclone binary path/name | `rclone` | `rclone` | A name on the `PATH` or a full path. |
+| Path to rclone.conf | `rclone` | empty | Empty uses rclone's own default location. |
+| Source path in remote | `rclone` | `media/by-month` | Folder inside the remote that gets copied. |
+| Enable Google Drive sync | `takeout` | off | Adds a Google sign-in, see "Google Drive sync". |
+| Watch directory | `takeout` | `/media/google_takeout_incoming` | Where Takeout archives arrive. Has to exist. |
+| Delete archive after successful import | `takeout` | off | Deletes the archive from the watch directory once all of it is imported. |
+| Captured session (cURL/PowerShell) | `takeout` | empty | See "cURL session". Checked when you save. |
+| Max archive number to try | `takeout` | 100 | Safety cap for the captured session. |
+| Drive folder ID | `takeout` + Drive | empty | Empty searches all of My Drive. |
+| Delete archive from Drive after successful import | `takeout` + Drive | off | Moves it to the Drive trash. |
+| Delete permanently instead of moving to trash | `takeout` + Drive | off | Needs a scope this integration doesn't request, see "Cleaning up archives in Drive". |
+
+### Options
+
+Settings → Devices & services → Google Photos Backup → **Configure**
+changes everything in the table above that is about *how* a backup runs:
+sync interval, bandwidth limit, parallel downloads (`library_api`), and for
+Takeout the delete option, the captured session, the archive cap and the
+Drive options. Saving reloads the entry; a run that was going stops and
+the next one carries on (files and archives that are already imported are
+not fetched again).
+
+### Reconfigure
+
+The ⋮ menu of the entry → **Reconfigure** changes *where* a backup comes
+from and goes to: the target directory, the watch directory (Takeout) and
+the rclone remote, binary, config file and source path. They are checked
+like during setup. Existing files are not moved: move them yourself.
+Takeout and `library_api` remember what they already imported and don't
+fetch it again; rclone compares against the new target directory and
+copies whatever is missing there.
+
+Backend and Drive sync can't be changed this way, since both decide the
+Google sign-in. Remove the entry and add a new one for that.
+
+## Data updates
+
+- A backup run starts once per sync interval (default 60 minutes, at
+  least 5) and once right after setup or a restart. That first run starts
+  in the background, so Home Assistant doesn't wait for it.
+- Runs never overlap. A run that takes longer than the interval (a large
+  first import can take days) delays the next one.
+- While a run is going, the activity and progress sensors update at most
+  every 5 seconds. *Last sync* and *Files backed up* change when a run
+  ends. *Free space* is read at setup, at the end of a run and every 5
+  minutes during one.
+- The `backup_now` action starts a run right away.
+
+## Supported functions
+
+### Entities
+
+Each entry gets one service device (named like the entry, model = the
+backend) with these entities:
+
+| Entity | State | Attributes |
+|---|---|---|
+| Last sync | When the last run ended | – |
+| Files backed up | Files imported in total | `last_run_downloaded`, `last_run_skipped`, `run_active` |
+| Last error *(diagnostic)* | First error of the last run, unknown if there was none | `all_errors` |
+| Free space *(diagnostic)* | GB free on the target disk | – |
+| Download activity | `idle` / `downloading` | `archive` |
+| Download progress | % of the current download, unknown when the server sends no size | `archive`, `bytes_done`, `bytes_total` |
+| Download speed *(diagnostic, disabled by default)* | kB/s right now | – |
+| Extract activity | `idle` / `extracting` / `moving` | `archive`, `archives_done`, `archives_total` |
+| Extract progress | % of the current extract or move | `archive`, `extract_files_done`, `extract_files_total`, `move_files_done`, `move_files_total` |
+| Pause download (switch) | On while downloads are paused | – |
+
+Download and extract are separate on purpose: with Takeout, archive 2 can
+download while archive 1 is being unpacked. *Pause download* holds
+Takeout's downloads (captured session and Drive sync) after the current
+chunk; imports keep going. It has no effect on `library_api` and `rclone`.
+
+### Actions
+
+- `google_photos_backup.backup_now` (`config_entry_id`) - starts a run now.
+- `google_photos_backup.start_picker_session` (`config_entry_id`) -
+  `library_api` only. Starts a Google Photos Picker session and posts a
+  notification with the link; whatever you select there is downloaded by
+  the next run.
+
+Both fail with a message when the entry isn't loaded; the picker also when
+the entry uses another backend or Google refuses the session.
+
+## Examples
+
+The entity IDs below belong to an entry titled "Google Photos Backup
+(Takeout)"; check yours under Settings → Entities.
+
+Get a notification when a run reports an error:
+
+```yaml
+automation:
+  - alias: "Photo backup: report errors"
+    triggers:
+      - trigger: state
+        entity_id: sensor.google_photos_backup_takeout_last_error
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.state not in ['unknown', 'unavailable'] }}"
+    actions:
+      - action: notify.notify
+        data:
+          title: Photo backup
+          message: "{{ trigger.to_state.state }}"
+```
+
+Download only at night, so a large first backup doesn't slow down the
+connection during the day:
+
+```yaml
+automation:
+  - alias: "Photo backup: download only at night"
+    triggers:
+      - trigger: time
+        at: "07:00:00"
+        id: day
+      - trigger: time
+        at: "23:00:00"
+        id: night
+    actions:
+      - action: "switch.turn_{{ 'on' if trigger.id == 'day' else 'off' }}"
+        target:
+          entity_id: switch.google_photos_backup_takeout_pause_download
+```
+
+Warn before the backup disk fills up:
+
+```yaml
+automation:
+  - alias: "Photo backup: disk almost full"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.google_photos_backup_takeout_free_space
+        below: 50
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: Photo backup
+          message: "Less than 50 GB left on the backup disk."
+```
+
+## Troubleshooting
+
+- **"The directory does not exist or Home Assistant cannot write to it".**
+  The path has to exist as Home Assistant sees it, e.g. `/media/...` for a
+  USB disk or a network share added under Settings → System → Storage.
+  If the disk is simply not mounted yet after a restart, the entry retries
+  its setup on its own and starts once the disk is there.
+- **rclone not found / remote can't be listed.** rclone isn't part of Home
+  Assistant OS - enter the full path to the program. If listing the remote
+  fails, run `rclone lsd <remote>:` with the same config file yourself; the
+  Home Assistant log has rclone's own message.
+- **Home Assistant asks to re-authenticate every 7 days.** Google expires
+  the refresh tokens of OAuth clients whose publishing status is
+  *Testing* after 7 days. Re-authenticate from the notification or under
+  Settings → Devices & services. Plain Takeout needs no sign-in at all.
+- **"This is a different Google account".** A re-authentication has to
+  use the account from the setup. To back up another account, add a
+  new entry with its own target directory.
+- **"Takeout session expired" repair.** The captured browser session is
+  only good for about an hour; see "cURL session".
+- **"Corrupt archive".** The *Last error* sensor names it. An archive from
+  Drive sync or the captured session is downloaded again on the next run;
+  one you placed yourself is renamed to `<name>.corrupt` - copy it again.
+- **"Not enough free disk space to extract".** Unpacking needs about 1.2 times the largest
+  archive free on the target disk, on top of the library itself.
+- **`library_api` or `rclone` finds almost nothing.** That's Google's API
+  restriction from March 2025, not a fault - see "Backend comparison".
+- **Anything else.** Download the diagnostics from the device page (tokens,
+  the account ID, the captured session and the Drive folder ID are
+  removed) and turn on debug logging on the integration page before the
+  next run.
+
+## Removal
+
+1. Settings → Devices & services → Google Photos Backup → ⋮ on the entry →
+   **Delete**.
+2. That removes the entry, its device and entities, its stored sync state
+   (which files and archives were already imported) and its repair issue
+   and notifications. **Backed-up files stay** in the target directory, and
+   archives in the watch directory stay too - delete them yourself if you
+   want.
+3. Optional, when no entry is left: remove the integration in HACS, delete
+   its client under Settings → Application Credentials, and revoke the
+   access under [Google Account → Third-party connections](https://myaccount.google.com/connections).
+   An rclone remote keeps its own token in `rclone.conf`.
+
+A new entry starts with an empty sync state. If it uses the same target
+directory, Takeout imports archives still in the watch directory again and
+files that are already there end up a second time with a numbered name -
+empty the watch directory or use a new target directory.
 
 ## Known limitations / open items
 
@@ -430,19 +640,14 @@ derived from the JSON).
   practice 2026-09-24: a restart mid-backup got the whole config entry
   cancelled and dumped into `setup_error`). Entities show no data for a
   moment after setup/restart instead, then fill in as the coordinator's
-  first refresh reports progress - normal, not an error. `sensor.*_current_activity`
-  (`idle` / `downloading` / `extracting` / `moving`, with the archive name
-  and `archives_done`/`archives_total` as attributes) and
-  `sensor.*_progress_percent` (percent through whichever of those is
-  currently happening - by bytes for a download when the server sends a
-  `Content-Length`, by member/file count for extracting or moving, both
-  known upfront from the archive's own index) exist specifically to cover
-  *within* a single multi-hour archive - the other sensors above only
-  change once a whole archive has been imported. `extracting` and
-  `moving` are two distinct phases of what a single archive import does
-  (unpack, then move each matched file into the target library) - each
-  slow enough on its own with a large archive to want its own progress
-  rather than one opaque "importing".
+  first refresh reports progress - normal, not an error. The download and
+  extract activity and progress sensors (see "Entities") exist to show
+  movement *within* a single multi-hour archive - the other sensors only
+  change once a whole archive has been imported.
+- OAuth clients in publishing status *Testing* get refresh tokens that
+  Google expires after 7 days, so `library_api` and Takeout with Drive sync
+  ask for a new sign-in once a week. Plain Takeout and rclone don't.
+- Backend and Drive sync are fixed per entry (see "Reconfigure").
 - `library_api`/`rclone` are deliberately fully implemented (the spec
   calls for them), even though their practical value for a full backup is
   low under Google's current API policy - this could change if Google
@@ -477,8 +682,15 @@ pytest tests/ -v
 CI (`.github/workflows/ci.yml`) runs on every pull request: Python syntax +
 JSON validity, `strings.json`/translations key-sync check,
 [hassfest](https://developers.home-assistant.io/docs/creating_integration_manifest/#hassfest)
-(the official HA integration validator), `ruff` lint, `mypy` type
-checking, and the pytest suite against Python 3.12 and 3.13.
+(the official HA integration validator), HACS validation, `ruff` lint,
+`mypy --strict` against the oldest supported Home Assistant, and the pytest
+suite against the oldest (2024.12) and the newest supported Home Assistant.
+The tests fail below 95 % coverage, in total and for any single module
+(`tests/check_coverage.py`). `quality_scale.yaml` rates every rule of
+Home Assistant's
+[integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/);
+hassfest skips that file for custom integrations, so
+`tests/test_quality_scale.py` checks it instead.
 
 ### Releasing
 

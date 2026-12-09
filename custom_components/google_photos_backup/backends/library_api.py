@@ -57,7 +57,8 @@ from ..const import (
     PICKER_API_BASE,
 )
 from .base import BackupBackend, BackupStats, SyncStateStore
-from .fsutil import dest_dir_for_date, ensure_target_dir, unique_destination
+from .checks import async_check_target_dir
+from .fsutil import dest_dir_for_date, unique_destination
 from .throttle import BandwidthPacer, throttled_stream_to_file
 
 _LOGGER = logging.getLogger(__name__)
@@ -100,8 +101,7 @@ class LibraryApiBackend(BackupBackend):
         self._processed_ids_set: set[str] | None = None
 
     async def async_validate(self) -> None:
-        target_dir = self.entry.data[CONF_TARGET_DIR]
-        await self.hass.async_add_executor_job(ensure_target_dir, target_dir)
+        await async_check_target_dir(self.hass, self.entry.data[CONF_TARGET_DIR])
         await self._oauth.async_ensure_token_valid()
 
     async def async_start_picker_session(self) -> str:
@@ -109,10 +109,14 @@ class LibraryApiBackend(BackupBackend):
         resp = await self._oauth.async_request("POST", f"{PICKER_API_BASE}/sessions", json={})
         resp.raise_for_status()
         payload = await resp.json()
-        # resp.json() is Any; pin the two fields we promise to callers so
-        # the declared -> str return type actually means something.
-        session_id = str(payload["id"])
-        picker_uri = str(payload["pickerUri"])
+        # resp.json() is Any: check the two fields we promise to callers, so
+        # an odd answer is a clear error for the action, not a KeyError.
+        if not isinstance(payload, dict):
+            raise ValueError("Google answered without a picker session")
+        session_id = payload.get("id")
+        picker_uri = payload.get("pickerUri")
+        if not isinstance(session_id, str) or not isinstance(picker_uri, str):
+            raise ValueError("Google answered without a picker session ID or link")
         self.state.set(CONF_PICKER_SESSION_ID, session_id)
         self.state.set(CONF_PICKER_SESSION_URI, picker_uri)
         self.state.set(CONF_PICKER_SESSION_EXPIRES, payload.get("expireTime"))

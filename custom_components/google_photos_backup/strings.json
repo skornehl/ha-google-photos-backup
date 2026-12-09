@@ -6,14 +6,23 @@
         "description": "Choose which backend should be used to back up photos/videos. See the README for details - in short: 'takeout' is currently the only way to fully back up an existing library.",
         "data": {
           "backend": "Backend"
+        },
+        "data_description": {
+          "backend": "How the photos get to this disk. Only Takeout covers an existing library; the README compares the three."
         }
       },
       "pick_implementation": {
-        "title": "Pick Google account"
+        "title": "Pick Google account",
+        "data": {
+          "implementation": "Application Credentials"
+        },
+        "data_description": {
+          "implementation": "The OAuth client to sign in with, as added under Settings > Application Credentials."
+        }
       },
       "reauth_confirm": {
         "title": "Re-authenticate Google Photos Backup",
-        "description": "Google rejected the stored access grant for this instance (revoked, expired, or scope changed) - sign in again to keep backups running."
+        "description": "Google rejected the stored access grant for {title} (revoked, expired, or scope changed). Sign in again with the same Google account to keep backups running."
       },
       "library_api_options": {
         "title": "Target directory & interval",
@@ -23,6 +32,12 @@
           "sync_interval_minutes": "Sync interval (minutes)",
           "bandwidth_limit_kbps": "Bandwidth limit (KiB/s, 0 = unlimited)",
           "download_concurrency": "Parallel downloads (1-8)"
+        },
+        "data_description": {
+          "target_dir": "Folder the backup is written to, e.g. a USB disk or network share mounted in Home Assistant. It must exist and be writable; photos are filed into YYYY/YYYY-MM/ subfolders.",
+          "sync_interval_minutes": "How often a backup run starts, at least every 5 minutes. A run that takes longer delays the next one.",
+          "bandwidth_limit_kbps": "Caps this integration's downloads so a large first backup doesn't saturate your connection. rclone gets it as --bwlimit.",
+          "download_concurrency": "How many photos or videos of a picker selection download at the same time. The bandwidth limit applies to all of them together."
         }
       },
       "rclone": {
@@ -31,12 +46,20 @@
         "data": {
           "target_dir": "Target directory (local mount)",
           "sync_interval_minutes": "Sync interval (minutes)",
+          "bandwidth_limit_kbps": "Bandwidth limit (KiB/s, 0 = unlimited)",
           "rclone_remote_name": "rclone remote name (from rclone.conf)",
           "rclone_binary": "rclone binary path/name",
           "rclone_config_path": "Path to rclone.conf (empty = default)",
-          "rclone_source_path": "Source path in remote (e.g. media/by-month)",
-          "bandwidth_limit_kbps": "Bandwidth limit (KiB/s, 0 = unlimited)",
-          "download_concurrency": "Parallel downloads (1-8)"
+          "rclone_source_path": "Source path in remote (e.g. media/by-month)"
+        },
+        "data_description": {
+          "target_dir": "Folder the backup is written to, e.g. a USB disk or network share mounted in Home Assistant. It must exist and be writable; photos are filed into YYYY/YYYY-MM/ subfolders.",
+          "sync_interval_minutes": "How often a backup run starts, at least every 5 minutes. A run that takes longer delays the next one.",
+          "bandwidth_limit_kbps": "Caps this integration's downloads so a large first backup doesn't saturate your connection. rclone gets it as --bwlimit.",
+          "rclone_remote_name": "Name of the Google Photos remote in rclone.conf, without the trailing colon. Setup lists it once to check that it works.",
+          "rclone_binary": "Command name on the PATH, or the full path to the rclone program. rclone is not part of Home Assistant OS.",
+          "rclone_config_path": "Path to rclone.conf as Home Assistant sees it. Leave empty for rclone's default location.",
+          "rclone_source_path": "Folder inside the remote that gets copied, e.g. media/by-month or media/all."
         }
       },
       "takeout_drive_choice": {
@@ -44,6 +67,9 @@
         "description": "Optionally poll a Google Drive location directly for new Takeout export archives (as delivered by Takeout's own 'Scheduled exports' feature), download them in automatically, and optionally delete them from Drive again once imported - instead of relying on a separate external sync step into the watch directory. Needs its own Google sign-in granting read access to your whole Drive plus permission to manage (trash/delete) file metadata - the delete itself stays off by default, see the next step. Requires the Drive API enabled on the same Google Cloud project used for library_api - see README. Quota note: the *first* scheduled export is a full copy of the library, so Drive needs room for all of it once; exports after that are incremental (Google Photos, since June 2026) and usually only a few GB.",
         "data": {
           "takeout_drive_sync": "Enable Google Drive sync"
+        },
+        "data_description": {
+          "takeout_drive_sync": "Downloads new Takeout archives from your own Google Drive automatically. Needs a Google sign-in and an OAuth client in Google Cloud. To switch it on later, the integration has to be added again."
         }
       },
       "takeout": {
@@ -56,8 +82,16 @@
           "takeout_watch_dir": "Watch directory for Takeout archives",
           "takeout_delete_after_import": "Delete archive after successful import",
           "takeout_curl_session": "Captured session (cURL/PowerShell, optional) - see README 'cURL session'",
-          "takeout_curl_max_files": "Max archive number to try (safety cap)",
-          "download_concurrency": "Parallel downloads (1-8)"
+          "takeout_curl_max_files": "Max archive number to try (safety cap)"
+        },
+        "data_description": {
+          "target_dir": "Folder the backup is written to, e.g. a USB disk or network share mounted in Home Assistant. It must exist and be writable; photos are filed into YYYY/YYYY-MM/ subfolders.",
+          "sync_interval_minutes": "How often a backup run starts, at least every 5 minutes. A run that takes longer delays the next one.",
+          "bandwidth_limit_kbps": "Caps this integration's downloads so a large first backup doesn't saturate your connection. rclone gets it as --bwlimit.",
+          "takeout_watch_dir": "Folder where Takeout archives (.zip, .tgz) arrive - copied by hand, by another sync tool or by this integration. It must exist.",
+          "takeout_delete_after_import": "Deletes an archive from the watch directory once every file in it has been imported. Off by default.",
+          "takeout_curl_session": "Optional. A Download request from the Manage exports page on takeout.google.com, copied as cURL or PowerShell from the browser's DevTools. It contains your Google session cookies - treat it like a password.",
+          "takeout_curl_max_files": "Highest archive number tried with the captured session. The download stops earlier after three missing archives in a row."
         }
       },
       "takeout_drive_options": {
@@ -73,24 +107,66 @@
           "takeout_curl_max_files": "Max archive number to try (safety cap)",
           "takeout_drive_folder_id": "Drive folder ID to search (empty = all of My Drive)",
           "takeout_drive_delete_after_sync": "Delete archive from Drive after successful import",
-          "takeout_drive_delete_permanently": "Delete permanently instead of moving to trash (frees quota immediately, NOT recoverable)",
-          "download_concurrency": "Parallel downloads (1-8)"
+          "takeout_drive_delete_permanently": "Delete permanently instead of moving to trash (frees quota immediately, NOT recoverable)"
+        },
+        "data_description": {
+          "target_dir": "Folder the backup is written to, e.g. a USB disk or network share mounted in Home Assistant. It must exist and be writable; photos are filed into YYYY/YYYY-MM/ subfolders.",
+          "sync_interval_minutes": "How often a backup run starts, at least every 5 minutes. A run that takes longer delays the next one.",
+          "bandwidth_limit_kbps": "Caps this integration's downloads so a large first backup doesn't saturate your connection. rclone gets it as --bwlimit.",
+          "takeout_watch_dir": "Folder where Takeout archives (.zip, .tgz) arrive - copied by hand, by another sync tool or by this integration. It must exist.",
+          "takeout_delete_after_import": "Deletes an archive from the watch directory once every file in it has been imported. Off by default.",
+          "takeout_curl_session": "Optional. A Download request from the Manage exports page on takeout.google.com, copied as cURL or PowerShell from the browser's DevTools. It contains your Google session cookies - treat it like a password.",
+          "takeout_curl_max_files": "Highest archive number tried with the captured session. The download stops earlier after three missing archives in a row.",
+          "takeout_drive_folder_id": "Only look in this Drive folder (the ID from its URL). Empty searches all of My Drive for takeout-* archives you own.",
+          "takeout_drive_delete_after_sync": "Moves an archive to the Drive trash once it has been imported completely. Off by default.",
+          "takeout_drive_delete_permanently": "Skips the trash. Google only allows this with the full drive scope, which this integration does not ask for - then the archive goes to the trash anyway. Not recoverable."
+        }
+      },
+      "reconfigure": {
+        "title": "Change directories",
+        "description": "Changes where {title} reads from and writes to. Files already backed up stay where they are - move them yourself when the target directory changes. Backend and Drive sync can only be changed by adding the integration again.",
+        "data": {
+          "target_dir": "Target directory (local mount)",
+          "takeout_watch_dir": "Watch directory for Takeout archives",
+          "rclone_remote_name": "rclone remote name (from rclone.conf)",
+          "rclone_binary": "rclone binary path/name",
+          "rclone_config_path": "Path to rclone.conf (empty = default)",
+          "rclone_source_path": "Source path in remote (e.g. media/by-month)"
+        },
+        "data_description": {
+          "target_dir": "Folder the backup is written to, e.g. a USB disk or network share mounted in Home Assistant. It must exist and be writable; photos are filed into YYYY/YYYY-MM/ subfolders.",
+          "takeout_watch_dir": "Folder where Takeout archives (.zip, .tgz) arrive - copied by hand, by another sync tool or by this integration. It must exist.",
+          "rclone_remote_name": "Name of the Google Photos remote in rclone.conf, without the trailing colon. Setup lists it once to check that it works.",
+          "rclone_binary": "Command name on the PATH, or the full path to the rclone program. rclone is not part of Home Assistant OS.",
+          "rclone_config_path": "Path to rclone.conf as Home Assistant sees it. Leave empty for rclone's default location.",
+          "rclone_source_path": "Folder inside the remote that gets copied, e.g. media/by-month or media/all."
         }
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect",
-      "invalid_auth": "Invalid authentication",
-      "unknown": "Unexpected error",
+      "target_dir_unavailable": "The directory does not exist or Home Assistant cannot write to it.",
+      "watch_dir_not_found": "The directory does not exist.",
+      "rclone_not_found": "rclone was not found. It is not part of Home Assistant OS and has to be provided separately.",
+      "rclone_config_not_found": "There is no file at this path.",
+      "rclone_remote_missing": "Enter the name of the remote.",
+      "rclone_remote_failed": "rclone could not list this remote. Check the name and rclone.conf; the Home Assistant log has the message from rclone.",
       "invalid_curl_session": "Could not use this command: it needs a cookie and an https:// download URL on a Google host (takeout.google.com / *.usercontent.google.com). Copy the Download request again from DevTools' Network tab (Copy as cURL / Copy as PowerShell) and paste it unchanged."
     },
     "abort": {
-      "already_configured": "This instance is already configured",
+      "already_configured": "This backend already backs up into this directory.",
       "reauth_successful": "Re-authentication successful",
-      "reauth_entry_missing": "The instance was removed while re-authenticating - nothing to update.",
+      "reconfigure_successful": "The directories were changed.",
+      "wrong_account": "This is a different Google account than the one {title} was set up with. Sign in with that account, or add the other one as a new entry.",
+      "missing_configuration": "The integration is not configured correctly (Application Credentials missing). See README.",
+      "missing_credentials": "Add Application Credentials for Google Photos Backup first. See README.",
+      "authorize_url_timeout": "Timed out generating the Google sign-in link.",
+      "no_url_available": "Home Assistant has no URL for the sign-in redirect. Set its internal or external URL.",
       "oauth_error": "Error receiving OAuth2 token data",
       "oauth_timeout": "Timed out waiting for authorization",
-      "missing_configuration": "The integration is not configured correctly (Application Credentials missing). See README."
+      "oauth_unauthorized": "Google refused the sign-in while issuing the access token.",
+      "oauth_failed": "Error while getting the access token from Google.",
+      "oauth_implementation_unavailable": "The sign-in provider is not available right now. Try again later.",
+      "user_rejected_authorize": "The sign-in was cancelled: {error}"
     }
   },
   "options": {
@@ -100,12 +176,24 @@
         "data": {
           "sync_interval_minutes": "Sync interval (minutes)",
           "bandwidth_limit_kbps": "Bandwidth limit (KiB/s, 0 = unlimited)",
+          "download_concurrency": "Parallel downloads (1-8)",
+          "takeout_delete_after_import": "Delete archive after successful import",
           "takeout_curl_session": "Captured session (cURL/PowerShell, optional) - see README 'cURL session'",
           "takeout_curl_max_files": "Max archive number to try (safety cap)",
           "takeout_drive_folder_id": "Drive folder ID to search (empty = all of My Drive)",
           "takeout_drive_delete_after_sync": "Delete archive from Drive after successful import",
-          "takeout_drive_delete_permanently": "Delete permanently instead of moving to trash (frees quota immediately, NOT recoverable)",
-          "download_concurrency": "Parallel downloads (1-8)"
+          "takeout_drive_delete_permanently": "Delete permanently instead of moving to trash (frees quota immediately, NOT recoverable)"
+        },
+        "data_description": {
+          "sync_interval_minutes": "How often a backup run starts, at least every 5 minutes. A run that takes longer delays the next one.",
+          "bandwidth_limit_kbps": "Caps this integration's downloads so a large first backup doesn't saturate your connection. rclone gets it as --bwlimit.",
+          "download_concurrency": "How many photos or videos of a picker selection download at the same time. The bandwidth limit applies to all of them together.",
+          "takeout_delete_after_import": "Deletes an archive from the watch directory once every file in it has been imported. Off by default.",
+          "takeout_curl_session": "Optional. A Download request from the Manage exports page on takeout.google.com, copied as cURL or PowerShell from the browser's DevTools. It contains your Google session cookies - treat it like a password.",
+          "takeout_curl_max_files": "Highest archive number tried with the captured session. The download stops earlier after three missing archives in a row.",
+          "takeout_drive_folder_id": "Only look in this Drive folder (the ID from its URL). Empty searches all of My Drive for takeout-* archives you own.",
+          "takeout_drive_delete_after_sync": "Moves an archive to the Drive trash once it has been imported completely. Off by default.",
+          "takeout_drive_delete_permanently": "Skips the trash. Google only allows this with the full drive scope, which this integration does not ask for - then the archive goes to the trash anyway. Not recoverable."
         }
       }
     },
@@ -137,7 +225,11 @@
         "name": "Free space"
       },
       "download_activity": {
-        "name": "Download activity"
+        "name": "Download activity",
+        "state": {
+          "idle": "Idle",
+          "downloading": "Downloading"
+        }
       },
       "download_progress_percent": {
         "name": "Download progress"
@@ -146,7 +238,12 @@
         "name": "Download speed"
       },
       "extract_activity": {
-        "name": "Extract activity"
+        "name": "Extract activity",
+        "state": {
+          "idle": "Idle",
+          "extracting": "Extracting",
+          "moving": "Moving files"
+        }
       },
       "extract_progress_percent": {
         "name": "Extract progress"
@@ -190,6 +287,9 @@
             "description": "The captured browser session for \"{title}\" used to download Takeout archives has expired (it's a real Google session cookie, only valid for about an hour). Open takeout.google.com's \"Manage exports\" page, click Download, copy the request as cURL or PowerShell from DevTools' Network tab, and paste it below. Already-downloaded archives are kept - the next run resumes from where this one stopped.",
             "data": {
               "takeout_curl_session": "cURL / PowerShell command"
+            },
+            "data_description": {
+              "takeout_curl_session": "Optional. A Download request from the Manage exports page on takeout.google.com, copied as cURL or PowerShell from the browser's DevTools. It contains your Google session cookies - treat it like a password."
             }
           }
         },
@@ -197,6 +297,53 @@
           "invalid_curl_session": "Could not use this command: it needs a cookie and an https:// download URL on a Google host (takeout.google.com / *.usercontent.google.com). Copy the Download request again from DevTools' Network tab (Copy as cURL / Copy as PowerShell) and paste it unchanged."
         }
       }
+    }
+  },
+  "exceptions": {
+    "target_dir_unavailable": {
+      "message": "Target directory {path} does not exist or is not writable."
+    },
+    "watch_dir_not_found": {
+      "message": "Watch directory {path} does not exist."
+    },
+    "rclone_not_found": {
+      "message": "rclone binary {binary} was not found. rclone is not part of Home Assistant OS and has to be provided separately."
+    },
+    "rclone_config_not_found": {
+      "message": "rclone.conf not found at {path}."
+    },
+    "rclone_remote_missing": {
+      "message": "No rclone remote name is configured."
+    },
+    "auth_failed": {
+      "message": "Google rejected the stored sign-in. Sign in again to keep backups running."
+    },
+    "cannot_connect": {
+      "message": "Could not reach Google: {error}"
+    },
+    "backup_failed": {
+      "message": "Backup run failed: {error}"
+    },
+    "oauth_implementation_unavailable": {
+      "message": "The Application Credentials of this entry are not available."
+    },
+    "unknown_backend": {
+      "message": "Unknown backend {backend}."
+    },
+    "entry_not_found": {
+      "message": "There is no Google Photos Backup entry with ID {entry_id}."
+    },
+    "entry_not_loaded": {
+      "message": "{title} is not loaded."
+    },
+    "picker_needs_library_api": {
+      "message": "{title} does not use the library_api backend - only that one has picker sessions."
+    },
+    "picker_session_failed": {
+      "message": "Google did not start a picker session: {error}"
+    },
+    "backend_not_ready": {
+      "message": "The backup of {title} has not started yet."
     }
   }
 }
