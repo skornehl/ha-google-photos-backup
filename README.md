@@ -5,6 +5,7 @@
 [![Home Assistant 2024.12+](https://img.shields.io/badge/Home%20Assistant-2024.12%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-google-photos-backup/ci.yml?branch=master&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-google-photos-backup/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/skornehl/ha-google-photos-backup?style=for-the-badge&color=9333EA)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-yellow?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/skornehl)
 
 Automatic backup of Google Photos/videos to a disk mounted locally in Home
 Assistant. Installable via HACS (custom repository).
@@ -710,3 +711,7 @@ block) if a PR touches `custom_components/` without touching
 ## License
 
 [MIT](LICENSE)
+
+## Support
+
+If this saves you time, you can [buy me a coffee](https://buymeacoffee.com/skornehl).
