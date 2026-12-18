@@ -43,7 +43,8 @@ async def entry(hass, tmp_path) -> MockConfigEntry:
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    # The first refresh runs as a background task; let it finish first.
+    await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -59,7 +60,8 @@ async def test_backup_now_starts_a_run(hass, entry):
 
     backend.async_run_backup = AsyncMock(wraps=backend.async_run_backup)
     await _call(hass, SERVICE_BACKUP_NOW, entry.entry_id)
-    await hass.async_block_till_done()
+    # backup_now starts the run as a background task of the entry.
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     backend.async_run_backup.assert_awaited_once()
     assert entry.runtime_data.data is not runs_before
